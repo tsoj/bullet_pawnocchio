@@ -134,6 +134,10 @@ name = "pawnocchio_pp_prevmove"
 path = "../../examples/pawnocchio_pp_prevmove.rs"
 
 [[example]]
+name = "pawnocchio_pp_prevmove_ft"
+path = "../../examples/pawnocchio_pp_prevmove_ft.rs"
+
+[[example]]
 name = "pawnocchio_pp_smol"
 path = "../../examples/pawnocchio_pp_masked_smol.rs"
 
