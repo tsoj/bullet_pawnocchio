@@ -55,6 +55,8 @@ where
     fn make_mapper(&self, scale: f32, wdl: impl WdlScheduler) -> ModelInputsMapper<I::RequiredDataType> {
         let nnz = self.input_getter.max_active();
         let num = self.input_getter.num_inputs();
+        let aux_nnz = self.input_getter.max_aux_active().max(1);
+        let aux_num = self.input_getter.num_aux_inputs().max(1);
         let inp = self.input_getter.clone();
         let out = self.output_getter;
         let wget = self.weight_getter;
@@ -71,10 +73,11 @@ where
             .add_sparse("stm", (num, 1), nnz)
             .add_sparse("nstm", (num, 1), nnz)
             .add_sparse("buckets", (1, 1), 1)
+            .add_sparse("aux", (aux_num, 1), aux_nnz)
             .add_dense("targets", (if target_wdl { 3 } else { 1 }, 1))
             .add_dense("entry_weights", (1, 1));
 
-        ModelInputsMapper::build(&inputs, move |pos, step, ((((stm, ntm), buckets), targets), weights)| {
+        ModelInputsMapper::build(&inputs, move |pos, step, (((((stm, ntm), buckets), aux), targets), weights)| {
             let mut cnt = 0;
             inp.map_features(pos, |our, opp| {
                 assert!(our < num && opp < num, "Input feature index exceeded input size!");
@@ -89,6 +92,17 @@ where
             }
 
             assert!(cnt <= nnz, "More inputs provided than the specified maximum!");
+
+            let mut aux_cnt = 0;
+            inp.map_aux_features(pos, |idx| {
+                assert!(idx < aux_num, "Aux feature index exceeded aux input size!");
+                aux[aux_cnt] = idx as i32;
+                aux_cnt += 1;
+            });
+
+            if aux_cnt < aux_nnz {
+                aux[aux_cnt] = -1;
+            }
 
             buckets[0] = i32::from(out.bucket(pos));
             weights[0] = wget.map_or(1.0, |w| w(pos));

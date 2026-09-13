@@ -35,6 +35,18 @@ pub trait SparseInputType: Clone + Send + Sync + 'static {
         assert!(self.is_factorised());
         unmerged
     }
+
+    /// The total number of auxiliary inputs, provided to the graph as the separate sparse input `"aux"`
+    fn num_aux_inputs(&self) -> usize {
+        0
+    }
+
+    /// The maximum number of active auxiliary inputs
+    fn max_aux_active(&self) -> usize {
+        0
+    }
+
+    fn map_aux_features<F: FnMut(usize)>(&self, _pos: &Self::RequiredDataType, _f: F) {}
 }
 
 pub const fn get_num_buckets<const N: usize>(arr: &[usize; N]) -> usize {

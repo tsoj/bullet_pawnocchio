@@ -9,6 +9,7 @@ use crate::game::formats::bulletformat::ChessBoard;
 use super::rng::SimpleRand;
 
 use bullet_trainer::reader::DataReader;
+use viriformat::chess::piece::{Colour, PieceType};
 pub use viriformat::{
     chess::{board::Board, chessmove::Move},
     dataformat::{Filter, Game, WDL},
@@ -173,39 +174,61 @@ fn convert_buffer(threads: usize, sender: &SyncSender<Vec<ChessBoard>>, games: &
     });
 }
 
+/// Packs `mv`, played in `board`, into the spare bytes of a bulletformat `ChessBoard`, oriented like the
+/// position after the move (i.e. vertically flipped when white made the move). Bit layout (little endian):
+/// - 0: a previous move is present
+/// - 1..=3: moved piece type
+/// - 4..=9: from square
+/// - 10..=15: to square (king destination for castling)
+/// - 16..=18: captured piece type + 1 (0 = no capture)
+/// - 19..=21: promotion piece type (0 = no promotion)
+/// - 22: castling
+pub fn encode_prev_move(board: &Board, mv: Move) -> [u8; 3] {
+    let flip = if board.turn() == Colour::White { 56 } else { 0 };
+    let moved = board.piece_at(mv.from()).expect("no piece on from square").piece_type();
+    let captured = if mv.is_ep() {
+        Some(PieceType::Pawn)
+    } else if mv.is_castle() {
+        None
+    } else {
+        board.piece_at(mv.to()).map(|piece| piece.piece_type())
+    };
+
+    let bits = 1
+        | (moved as u32) << 1
+        | (mv.from().index() as u32 ^ flip) << 4
+        | (mv.history_to_square().index() as u32 ^ flip) << 10
+        | captured.map_or(0, |piece| piece as u32 + 1) << 16
+        | mv.promotion_type().map_or(0, |piece| piece as u32) << 19
+        | u32::from(mv.is_castle()) << 22;
+
+    let [a, b, c, _] = bits.to_le_bytes();
+    [a, b, c]
+}
+
 fn parse_into_buffer(game: &Game, buffer: &mut Vec<ChessBoard>, filter: &ViriFilter) {
-    match filter {
-        ViriFilter::Builtin(filter) => {
-            game.splat_to_bulletformat(
-                |board| {
-                    buffer.push(board);
-                    Ok(())
-                },
-                filter,
-            )
-            .unwrap();
+    let mut rng = rand::rng();
+    let (mut board, _, wdl, _) = game.initial_position.unpack();
+    let outcome = WDL::from_packed(wdl);
+    let mut prev_move = [0; 3];
+
+    for (mv, eval) in &game.moves {
+        let mv = *mv;
+        let eval = eval.get();
+
+        let keep = match filter {
+            ViriFilter::Builtin(filter) => !filter.should_filter(mv, i32::from(eval), &board, outcome, &mut rng),
+            ViriFilter::Custom(filter) => filter(&board, mv, eval, f32::from(wdl) / 2.0),
+        };
+
+        if keep {
+            let mut bulletformat = board.to_bulletformat(wdl, eval).unwrap();
+            bulletformat.extra = prev_move;
+            buffer.push(bulletformat);
         }
-        ViriFilter::Custom(filter) => {
-            game.splat_to_bulletformat_with_filter_callback(
-                |board| {
-                    buffer.push(board);
-                    Ok(())
-                },
-                |mv, eval, board, wdl, _| {
-                    !filter(
-                        board,
-                        mv,
-                        eval as i16,
-                        match wdl {
-                            WDL::Win => 1.0,
-                            WDL::Draw => 0.5,
-                            WDL::Loss => 0.0,
-                        },
-                    )
-                },
-            )
-            .unwrap();
-        }
+
+        prev_move = encode_prev_move(&board, mv);
+        board.make_move_simple(mv);
     }
 }
 
