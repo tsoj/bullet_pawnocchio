@@ -38,7 +38,7 @@ type OptimiserParams = AdamWParams;
 const NET_NAME: &str = "pawnocchio_pp_prevmove";
 
 const DATASET: &str = "/mnt/second_disk/pawnocchio_dataset/pawnocchio-relabelled-20260626/*.vf";
-const FINETUNE_DATASET: &str = "/mnt/second_disk/pawnocchio_dataset/quant-relabeled-2026-06-11/*evals_relabeled";
+const FINETUNE_DATASET: &str = "/mnt/second_disk/pawnocchio_dataset/pawnocchio-scaling-test/**/*.vf";
 
 const SUPERBATCHES_STAGE0: usize = 100;
 const SUPERBATCHES_STAGE1: usize = 800;
